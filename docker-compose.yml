@@ -1,0 +1,110 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: ppcrui-mysql
+    environment:
+      MYSQL_DATABASE: centers_svc
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: TuPassFuerte!
+      MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+    ports:
+      - '3307:3306'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'mysqladmin',
+          'ping',
+          '-h',
+          '127.0.0.1',
+          '-uappuser',
+          '-pTuPassFuerte!',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  centers:
+    build:
+      context: ../PPCRUI_centers-svc
+    container_name: ppcrui-centers
+    environment:
+      # DB (dentro de la red de docker, el host es 'mysql')
+      DATABASE_URL: 'mysql://appuser:TuPassFuerte!@mysql:3306/centers_svc'
+      SHADOW_DATABASE_URL: 'mysql://appuser:TuPassFuerte!@mysql:3306/centers_svc_shadow'
+      # Microservicio interno (TCP)
+      MS_TRANSPORT: 'TCP'
+      MS_HOST: '0.0.0.0'
+      MS_TCP_PORT: '4030'
+      # HTTP interno (Swagger)
+      SERVICE_PORT: '3101'
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '3101:3101' # Swagger/HTTP del centers-svc
+      # - '4030:4030' # (opcional) exponer el puerto TCP del microservicio para debug
+
+  auth:
+    build:
+      context: ../PPCRUI_auth-svc
+    container_name: ppcrui-auth
+    environment:
+      DATABASE_URL: 'mysql://appuser:TuPassFuerte!@mysql:3306/centers_svc'
+      SHADOW_DATABASE_URL: 'mysql://appuser:TuPassFuerte!@mysql:3306/centers_svc_shadow'
+      MS_TRANSPORT: 'TCP'
+      MS_HOST: '0.0.0.0'
+      MS_TCP_PORT: '4040'
+      SERVICE_PORT: '3102' # ⚠️ auth-svc escucha 3102 en su main.ts
+      JWT_SECRET: 'dev-secret'
+      ADMIN_ACCESS_TTL_SEC: '7200'
+      PATIENT_ACCESS_TTL_SEC: '0'
+      REFRESH_TTL_SEC: '604800'
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '3102:3102' # Swagger/HTTP del auth-svc
+      # - '4040:4040' # (opcional) exponer TCP del microservicio para debug
+
+  appointments:
+    build:
+      context: ../PPCRUI_appointments-svc
+    container_name: ppcrui-appointments
+    environment:
+      DATABASE_URL: 'mysql://appuser:TuPassFuerte!@mysql:3306/centers_svc'
+      SHADOW_DATABASE_URL: 'mysql://appuser:TuPassFuerte!@mysql:3306/centers_svc_shadow'
+      MS_TRANSPORT: 'TCP'
+      MS_HOST: '0.0.0.0'
+      MS_TCP_PORT: '4050'
+      SERVICE_PORT: '3104'
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '3104:3104' # Swagger/HTTP del appointments-svc
+      # - '4050:4050' # (opcional) exponer TCP del microservicio para debug
+
+  gateway:
+    build:
+      context: ../PPCRUI_ABM_BACK
+    container_name: ppcrui-gateway
+    environment:
+      MS_TRANSPORT: 'TCP'
+      # Targets internos: nombres de servicio + puertos TCP del MS
+      CENTERS_HOST: 'centers'
+      CENTERS_PORT: '4030'
+      AUTH_HOST: 'auth'
+      AUTH_PORT: '4040'
+      APPOINTMENTS_HOST: 'appointments'
+      APPOINTMENTS_PORT: '4050'
+      PORT: '3000' # HTTP público del gateway
+    depends_on:
+      centers:
+        condition: service_started
+      auth:
+        condition: service_started
+      appointments:
+        condition: service_started
+    ports:
+      - '3000:3000'
