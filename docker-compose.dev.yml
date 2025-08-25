@@ -1,0 +1,92 @@
+version: '3.9'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: ppcrui-mysql-dev
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - '3307:3306'
+    volumes:
+      - mysql_data_dev:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-proot']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [ppcrui]
+
+  centers:
+    build:
+      context: ../PPCRUI_centers-svc
+    container_name: centers
+    env_file:
+      - ../PPCRUI_centers-svc/.env.development.docker
+    environment:
+      NODE_ENV: development
+      APP_ENV: development.docker
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '4030:4030'
+      - '3102:3102'
+    networks: [ppcrui]
+
+  auth:
+    build:
+      context: ../PPCRUI_auth-svc
+    container_name: auth
+    env_file:
+      - ../PPCRUI_auth-svc/.env.development.docker
+    environment:
+      NODE_ENV: development
+      APP_ENV: development.docker
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '4040:4040'
+      - '3101:3101'
+    networks: [ppcrui]
+
+  appointments:
+    build:
+      context: ../PPCRUI_appointments-svc
+    container_name: appointments
+    env_file:
+      - ../PPCRUI_appointments-svc/.env.development.docker
+    environment:
+      NODE_ENV: development
+      APP_ENV: development.docker
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '4050:4050'
+      - '3103:3103'
+    networks: [ppcrui]
+
+  gateway:
+    build:
+      context: ../PPCRUI_ABM_BACK
+    container_name: gateway
+    env_file:
+      - ../PPCRUI_ABM_BACK/.env.development.docker
+    environment:
+      NODE_ENV: development
+      APP_ENV: development.docker
+    depends_on:
+      - centers
+      - auth
+      - appointments
+    ports:
+      - '3000:3000'
+    networks: [ppcrui]
+
+networks:
+  ppcrui:
+
+volumes:
+  mysql_data_dev:
